@@ -18,13 +18,16 @@ public class EjerciciosService implements IEjerciciosService {
     private static final Pattern CONTENIDO_PELIGROSO = Pattern.compile(
             "(?i)<\\s*(script|iframe|object|embed|svg)\\b|javascript\\s*:|\\bon[a-z]+\\s*=");
     private final EjerciciosRepository repository;
+    private final UsuarioActualService actual;
     private final pe.edu.upc.femfitai.repositories.RutinaEjerciciosRepository rutinas;
     private final pe.edu.upc.femfitai.repositories.DetalleSesionRepository detalles;
 
     public EjerciciosService(EjerciciosRepository repository,
                              pe.edu.upc.femfitai.repositories.RutinaEjerciciosRepository rutinas,
-                             pe.edu.upc.femfitai.repositories.DetalleSesionRepository detalles) {
+                             pe.edu.upc.femfitai.repositories.DetalleSesionRepository detalles,
+                             UsuarioActualService actual) {
         this.repository = repository;
+        this.actual = actual;
         this.rutinas = rutinas;
         this.detalles = detalles;
     }
@@ -41,6 +44,8 @@ public class EjerciciosService implements IEjerciciosService {
         validarDescripcion(datos.getDescripcion());
         Ejercicios ejercicio = new Ejercicios(datos.getNombre(), datos.getGrupoMuscular(),
                 datos.getTipo(), descripcionSegura(datos.getDescripcion()));
+        ImagenEjercicio.asignar(ejercicio, datos.getImagenUrl(), datos.getImagenAutor(),
+                datos.getImagenLicencia(), datos.getImagenLicenciaUrl());
         return convertirADTO(repository.save(ejercicio));
     }
 
@@ -66,6 +71,10 @@ public class EjerciciosService implements IEjerciciosService {
         ejercicio.setTipo(datos.getTipo());
         validarDescripcion(datos.getDescripcion());
         ejercicio.setDescripcion(descripcionSegura(datos.getDescripcion()));
+        if (datos.isImagenIncluida()) {
+            ImagenEjercicio.asignar(ejercicio, datos.getImagenUrl(), datos.getImagenAutor(),
+                    datos.getImagenLicencia(), datos.getImagenLicenciaUrl());
+        }
         return convertirADTO(repository.save(ejercicio));
     }
 
@@ -95,6 +104,7 @@ public class EjerciciosService implements IEjerciciosService {
     @Override
     @Transactional(readOnly = true)
     public List<EjerciciosUsuarioDTO> listarPorUsuario(Integer idUsuario) {
+        actual.verificar(idUsuario);
         return repository.listarPorUsuario(idUsuario);
     }
 
@@ -177,7 +187,12 @@ public class EjerciciosService implements IEjerciciosService {
     }
 
     private EjerciciosDTO convertirADTO(Ejercicios ejercicio) {
-        return new EjerciciosDTO(ejercicio. getIdEjercicio(),ejercicio.getNombre(),
+        EjerciciosDTO dto = new EjerciciosDTO(ejercicio.getIdEjercicio(), ejercicio.getNombre(),
                 ejercicio.getGrupoMuscular(), ejercicio.getTipo(), ejercicio.getDescripcion());
+        dto.setImagenUrl(ejercicio.getImagenUrl());
+        dto.setImagenAutor(ejercicio.getImagenAutor());
+        dto.setImagenLicencia(ejercicio.getImagenLicencia());
+        dto.setImagenLicenciaUrl(ejercicio.getImagenLicenciaUrl());
+        return dto;
     }
 }
