@@ -154,8 +154,9 @@ public class WgerSyncService implements IWgerSyncService {
 
         String descripcion = descripcionSegura(construirDescripcion(ejercicioMap));
         String grupoMuscular = resolverGrupoMuscular(ejercicioMap);
+        String tipo = resolverTipo(ejercicioMap, nombre);
 
-        Ejercicios ejercicio = new Ejercicios(nombre, grupoMuscular, null, descripcion);
+        Ejercicios ejercicio = new Ejercicios(nombre, grupoMuscular, tipo, descripcion);
         ejercicio.setWgerId(wgerId);
         return ejercicio;
     }
@@ -268,6 +269,7 @@ public class WgerSyncService implements IWgerSyncService {
             }
         }
 
+
         Object categoria = ejercicioMap.get("category");
         if (categoria instanceof Map<?, ?> categoriaMap) {
             String nombreCategoria = traduccionNombreMusculo(categoriaMap);
@@ -277,6 +279,38 @@ public class WgerSyncService implements IWgerSyncService {
         }
 
         return null;
+    }
+
+    private String resolverTipo(Map<?, ?> ejercicioMap, String nombre) {
+        String n = nombre == null ? "" : nombre.toLowerCase(Locale.ROOT);
+
+        if (contieneAlguno(n, "estiramiento", "stretch")) return "Flexibilidad";
+        if (contieneAlguno(n, "plancha", "plank", "isométric", "isometric", "wall sit")) return "Isometrico";
+        if (contieneAlguno(n, "movilidad", "mobility")) return "Movilidad";
+
+        Object categoria = ejercicioMap.get("category");
+        String nombreCategoria = limpiarTexto(obtenerValor(categoria, "name"));
+        if (nombreCategoria != null && nombreCategoria.toLowerCase(Locale.ROOT).contains("cardio")) {
+            return "Cardio";
+        }
+
+        // Sin equipo (o solo peso corporal) => Calistenia; con equipo => Fuerza
+        List<Map<?, ?>> equipos = obtenerListaMapas(ejercicioMap.get("equipment"));
+        boolean soloPesoCorporal = equipos.stream().allMatch(e -> {
+            String eq = limpiarTexto(e.get("name"));
+            if (eq == null) return true;
+            eq = eq.toLowerCase(Locale.ROOT);
+            return eq.contains("none") || eq.contains("bodyweight")
+                    || eq.contains("gym mat") || eq.contains("pull-up");
+        });
+        return soloPesoCorporal ? "Calistenia" : "Fuerza";
+    }
+
+    private static boolean contieneAlguno(String texto, String... claves) {
+        for (String clave : claves) {
+            if (texto.contains(clave)) return true;
+        }
+        return false;
     }
 
     private String traduccionNombreMusculo(Map<?, ?> mapa) {
@@ -477,7 +511,11 @@ public class WgerSyncService implements IWgerSyncService {
     private boolean actualizarEjercicioExistente(Ejercicios existente, Ejercicios ejercicio) {
         boolean imagenNueva = (existente.getImagenUrl() == null || existente.getImagenUrl().isBlank())
                 && ejercicio.getImagenUrl() != null;
-        if (!imagenNueva && Objects.equals(existente.getNombre(), ejercicio.getNombre())
+        boolean tipoNuevo = (existente.getTipo() == null || existente.getTipo().isBlank())
+                && ejercicio.getTipo() != null;
+
+        if (!imagenNueva && !tipoNuevo
+                && Objects.equals(existente.getNombre(), ejercicio.getNombre())
                 && Objects.equals(existente.getGrupoMuscular(), ejercicio.getGrupoMuscular())
                 && Objects.equals(existente.getDescripcion(), ejercicio.getDescripcion())) {
             return false;
@@ -486,13 +524,15 @@ public class WgerSyncService implements IWgerSyncService {
         existente.setNombre(ejercicio.getNombre());
         existente.setGrupoMuscular(ejercicio.getGrupoMuscular());
         existente.setDescripcion(ejercicio.getDescripcion());
+        if (tipoNuevo) {
+            existente.setTipo(ejercicio.getTipo());
+        }
         if (imagenNueva) {
             ImagenEjercicio.asignar(existente, ejercicio.getImagenUrl(), ejercicio.getImagenAutor(),
                     ejercicio.getImagenLicencia(), ejercicio.getImagenLicenciaUrl());
         }
         return true;
     }
-
     private void asignarImagenWger(Ejercicios ejercicio, Map<?, ?> datos, Map<Integer, Map<?, ?>> licencias) {
         List<Map<?, ?>> imagenes = obtenerListaMapas(datos.get("images"));
         // Preferir la imagen principal; admitir fotos e ilustraciones sin fiarnos de style=Photo.
